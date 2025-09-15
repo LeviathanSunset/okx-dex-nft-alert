@@ -34,20 +34,8 @@ class NFTCrawlerPresets:
             "x-zkdex-env": "0"
         }
         
-        # 精简爬虫预设 - 统一为1页5个NFT
+        # 精简爬虫预设 - 只监控两个目标NFT项目
         self.presets = {
-            "ultra_low_price": {
-                "name": "异常低价监控",
-                "description": "监控异常低价NFT (< 0.5 ETH/SOL)",
-                "projects": [],  # 监控所有项目
-                "sort_by": "makeOrderUsd", 
-                "page_size": 5,   # 每页5个NFT
-                "max_pages": 1,   # 只爬1页
-                "filters": {
-                    "stateIn": ["LISTED"],
-                    "price_range": {"max": 0.5}  # 异常低价：最大0.5 ETH/SOL
-                }
-            },
             "target_nft_1": {
                 "name": "目标NFT项目1", 
                 "description": "监控特定NFT项目1的所有交易",

@@ -26,6 +26,8 @@ class NFTAlertBot:
         self.crawler = NFTCrawler()
         self.price_history = {}  # 存储价格历史
         self.alert_sent = set()  # 避免重复发送警报
+        self.monitoring_active = False  # 监控状态
+        self.monitoring_thread = None  # 监控线程
         
         # 动态异常低价警报配置 - 高频监控
         self.alert_config = {
@@ -38,6 +40,138 @@ class NFTAlertBot:
         }
         
         # 预设已经统一配置为1页5个NFT，无需额外修改
+        
+        # 设置机器人命令处理
+        self.setup_bot_handlers()
+    
+    def setup_bot_handlers(self):
+        """设置机器人命令处理"""
+        
+        @self.bot.message_handler(commands=['alert'])
+        def handle_alert_command(message):
+            """处理 /alert 命令"""
+            try:
+                parts = message.text.split()
+                if len(parts) == 1:
+                    # 只有 /alert，显示状态
+                    status = "🟢 监控中" if self.monitoring_active else "🔴 已停止"
+                    response = f"📊 <b>NFT监控状态</b>\n" \
+                              f"状态: {status}\n" \
+                              f"检查频率: 2秒\n" \
+                              f"监控项目:\n" \
+                              f"  • 目标NFT项目1\n" \
+                              f"  • 目标NFT项目2\n\n" \
+                              f"💡 使用方法:\n" \
+                              f"/alert on - 开启监控\n" \
+                              f"/alert off - 停止监控"
+                    self.send_message(response)
+                    
+                elif len(parts) == 2:
+                    command = parts[1].lower()
+                    
+                    if command == "on":
+                        if not self.monitoring_active:
+                            self.start_monitoring_thread()
+                            response = "✅ <b>NFT监控已开启</b>\n" \
+                                      f"⏰ 每2秒扫描一次\n" \
+                                      f"🎯 同时监控:\n" \
+                                      f"  • 目标NFT项目1\n" \
+                                      f"  • 目标NFT项目2"
+                        else:
+                            response = "⚠️ 监控已经在运行中"
+                        self.send_message(response)
+                        
+                    elif command == "off":
+                        if self.monitoring_active:
+                            self.stop_monitoring_thread()
+                            response = "⏹️ <b>NFT监控已停止</b>"
+                        else:
+                            response = "⚠️ 监控已经是停止状态"
+                        self.send_message(response)
+                        
+                    else:
+                        response = "❌ 未知命令\n使用: /alert on 或 /alert off"
+                        self.send_message(response)
+                        
+                else:
+                    response = "❌ 命令格式错误\n使用: /alert [on|off]"
+                    self.send_message(response)
+                    
+            except Exception as e:
+                logger.error(f"处理alert命令错误: {e}")
+                self.send_message("❌ 命令处理出错")
+    
+    def send_message(self, message: str):
+        """发送消息到Telegram"""
+        try:
+            if self.thread_id:
+                self.bot.send_message(
+                    chat_id=self.chat_id,
+                    text=message,
+                    parse_mode='HTML',
+                    message_thread_id=self.thread_id
+                )
+            else:
+                self.bot.send_message(
+                    chat_id=self.chat_id,
+                    text=message,
+                    parse_mode='HTML'
+                )
+        except Exception as e:
+            logger.error(f"发送消息失败: {e}")
+    
+    def start_monitoring_thread(self):
+        """启动监控线程"""
+        if self.monitoring_active:
+            return
+            
+        self.monitoring_active = True
+        self.monitoring_thread = threading.Thread(target=self._monitoring_loop, daemon=True)
+        self.monitoring_thread.start()
+        logger.info("监控线程已启动")
+    
+    def stop_monitoring_thread(self):
+        """停止监控线程"""
+        self.monitoring_active = False
+        if self.monitoring_thread:
+            self.monitoring_thread.join(timeout=5)
+        logger.info("监控线程已停止")
+    
+    def _monitoring_loop(self):
+        """监控主循环"""
+        while self.monitoring_active:
+            try:
+                # 清理过期的警报记录
+                current_hour = datetime.now().hour
+                self.alert_sent = {k for k in self.alert_sent if k.endswith(str(current_hour))}
+                
+                # 扫描所有预设
+                all_alerts = self.scan_all_presets()
+                
+                if all_alerts:
+                    total_alerts = sum(len(alerts) for alerts in all_alerts.values())
+                    if total_alerts > 0:
+                        logger.info(f"发现 {total_alerts} 个价格异常")
+                else:
+                    logger.info("本轮扫描未发现价格异常")
+                
+                # 等待2秒
+                time.sleep(2)
+                
+            except Exception as e:
+                logger.error(f"监控循环错误: {e}")
+                time.sleep(10)  # 出错时等待10秒再重试
+    
+    def start_bot_polling(self):
+        """启动机器人轮询"""
+        logger.info("启动Telegram机器人...")
+        try:
+            self.bot.polling(none_stop=True, interval=0)
+        except Exception as e:
+            logger.error(f"机器人运行错误: {e}")
+            # 重启机器人
+            time.sleep(5)
+            self.start_bot_polling()
     
     def update_presets_for_alerts(self):
         """更新所有预设为第一页前5个NFT"""
@@ -53,31 +187,8 @@ class NFTAlertBot:
     
     def send_alert(self, message: str, parse_mode: str = 'HTML') -> bool:
         """发送警报消息到Telegram"""
-        try:
-            if self.thread_id:
-                # 发送到特定thread
-                self.bot.send_message(
-                    chat_id=self.chat_id,
-                    text=message,
-                    message_thread_id=self.thread_id,
-                    parse_mode=parse_mode,
-                    disable_web_page_preview=True
-                )
-            else:
-                # 发送到群组
-                self.bot.send_message(
-                    chat_id=self.chat_id,
-                    text=message,
-                    parse_mode=parse_mode,
-                    disable_web_page_preview=True
-                )
-            
-            logger.info(f"警报发送成功: {message[:50]}...")
-            return True
-            
-        except Exception as e:
-            logger.error(f"发送警报失败: {e}")
-            return False
+        self.send_message(message)
+        return True
     
     def analyze_price_anomaly(self, nft_data: Dict) -> Optional[str]:
         """分析价格异常"""
@@ -146,7 +257,7 @@ class NFTAlertBot:
                 return alerts
             
             # 分析前5个NFT
-            for i, nft in enumerate(results[:self.alert_config['min_items_check']]):
+            for i, nft in enumerate(results[:5]):
                 alert_message = self.analyze_price_anomaly(nft)
                 
                 if alert_message:
@@ -177,9 +288,8 @@ class NFTAlertBot:
         """扫描所有预设"""
         all_alerts = {}
         
-        # 重点监控的预设 - 使用新的3个预设
+        # 只监控两个目标NFT项目
         priority_presets = [
-            "ultra_low_price",   # 异常低价监控
             "target_nft_1",      # 目标NFT项目1  
             "target_nft_2"       # 目标NFT项目2
         ]
@@ -317,52 +427,3 @@ class NFTAlertConfig:
         with open(env_file, 'w', encoding='utf-8') as f:
             f.writelines(lines)
 
-def main():
-    """主函数"""
-    import argparse
-    
-    parser = argparse.ArgumentParser(description='NFT价格警报机器人')
-    parser.add_argument('--test', action='store_true', help='测试警报功能')
-    parser.add_argument('--interval', type=int, default=300, help='检查间隔（秒）')
-    
-    args = parser.parse_args()
-    
-    # 加载配置
-    config_manager = NFTAlertConfig()
-    telegram_config = config_manager.get_telegram_config()
-    monitoring_config = config_manager.get_monitoring_config()
-    
-    # 检查配置
-    if not telegram_config.get('bot_token') or not telegram_config.get('chat_id'):
-        print("❌ 请在 config/.env 文件中设置 TELEGRAM_BOT_TOKEN 和 TELEGRAM_CHAT_ID")
-        print("📝 参考配置文件: config/.env")
-        return
-    
-    # 创建警报机器人
-    try:
-        alert_bot = NFTAlertBot(
-            bot_token=telegram_config['bot_token'],
-            chat_id=telegram_config['chat_id'],
-            thread_id=telegram_config.get('thread_id')
-        )
-        
-        # 更新警报配置
-        alert_bot.alert_config.update(monitoring_config)
-        
-        if args.test:
-            # 测试模式
-            print("🧪 测试警报功能...")
-            if alert_bot.test_alert():
-                print("✅ 测试成功！")
-            else:
-                print("❌ 测试失败！")
-        else:
-            # 开始监控
-            alert_bot.start_monitoring(args.interval)
-            
-    except Exception as e:
-        logger.error(f"启动失败: {e}")
-        print(f"❌ 启动失败: {e}")
-
-if __name__ == "__main__":
-    main()

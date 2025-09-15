@@ -4,7 +4,6 @@ import time
 import base64
 from datetime import datetime
 from typing import Dict, List, Optional, Any
-import yaml
 import os
 
 class NFTCrawlerPresets:
@@ -92,39 +91,7 @@ class NFTCrawler:
         self.presets = NFTCrawlerPresets()
         self.session = requests.Session()
         self.results = []
-        self.config = self.load_config(config_file) if config_file else {}
-        
-        # 从配置文件加载认证信息
-        if self.config.get('auth'):
-            self.update_auth_headers(self.config['auth'])
-    
-    def load_config(self, config_file: str) -> Dict:
-        """加载配置文件"""
-        try:
-            with open(config_file, 'r', encoding='utf-8') as f:
-                if config_file.endswith('.yaml') or config_file.endswith('.yml'):
-                    return yaml.safe_load(f)
-                else:
-                    return json.load(f)
-        except Exception as e:
-            print(f"配置文件加载失败: {e}")
-            return {}
-    
-    def update_auth_headers(self, auth_config: Dict) -> None:
-        """更新认证头部"""
-        auth_headers = {
-            "cookie": auth_config.get("cookie", ""),
-            "devid": auth_config.get("devid", ""),
-            "ok-timestamp": str(int(time.time() * 1000)),
-            "ok-verify-sign": auth_config.get("ok_verify_sign", ""),
-            "ok-verify-token": auth_config.get("ok_verify_token", ""),
-            "x-fptoken": auth_config.get("x_fptoken", ""),
-            "x-fptoken-signature": auth_config.get("x_fptoken_signature", ""),
-            "x-id-group": auth_config.get("x_id_group", "")
-        }
-        
-        self.presets.headers.update(auth_headers)
-        self.session.headers.update(self.presets.headers)
+        # 移除复杂的配置文件支持，使用默认设置
     
     def import_payload(self, payload_json: str) -> Dict:
         """从JSON字符串导入payload"""

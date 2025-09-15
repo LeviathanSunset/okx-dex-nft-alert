@@ -7,7 +7,6 @@ import json
 from datetime import datetime
 
 from nft_crawler import NFTCrawler
-from payload_manager import PayloadManager, create_default_payloads
 
 def setup_crawler_command(subparsers):
     crawl_parser = subparsers.add_parser('crawl', help='Execute NFT crawling')
@@ -15,7 +14,6 @@ def setup_crawler_command(subparsers):
     group = crawl_parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--preset', type=str, help='Use preset configuration')
     group.add_argument('--payload', type=str, help='Use custom JSON payload')
-    group.add_argument('--payload-name', type=str, help='Use saved payload name')
     
     crawl_parser.add_argument('--projects', type=str, help='Project ID list, comma separated')
     crawl_parser.add_argument('--pages', type=int, default=1, help='Maximum pages to crawl')
@@ -23,36 +21,12 @@ def setup_crawler_command(subparsers):
     crawl_parser.add_argument('--dry-run', action='store_true', help='Simulate run')
     crawl_parser.add_argument('--analyze', action='store_true', help='Analyze results')
 
-def setup_payload_command(subparsers):
-    payload_parser = subparsers.add_parser('payload', help='Manage payloads')
-    payload_subparsers = payload_parser.add_subparsers(dest='payload_action')
-    
-    list_p = payload_subparsers.add_parser('list', help='List payloads')
-    list_p.add_argument('--tag', help='Filter by tag')
-    
-    add_p = payload_subparsers.add_parser('add', help='Add payload')
-    add_p.add_argument('name', help='Payload name')
-    add_p.add_argument('payload', help='JSON payload')
-    add_p.add_argument('--desc', help='Description')
-    add_p.add_argument('--tags', help='Tags, comma separated')
-    
-    get_p = payload_subparsers.add_parser('get', help='Get payload')
-    get_p.add_argument('name', help='Payload name')
-    
-    del_p = payload_subparsers.add_parser('delete', help='Delete payload')
-    del_p.add_argument('name', help='Payload name')
-    
-    info_p = payload_subparsers.add_parser('info', help='View detailed info')
-    info_p.add_argument('name', help='Payload name')
-    
-    payload_subparsers.add_parser('init', help='Initialize default payloads')
-
 def setup_alert_command(subparsers):
     alert_parser = subparsers.add_parser('alert', help='NFT price alert functionality')
     alert_subparsers = alert_parser.add_subparsers(dest='alert_action')
     
     start_p = alert_subparsers.add_parser('start', help='Start price monitoring')
-    start_p.add_argument('--interval', type=int, default=300, help='Check interval (seconds)')
+    start_p.add_argument('--interval', type=int, default=2, help='Check interval (seconds)')
     
     test_p = alert_subparsers.add_parser('test', help='Test alert functionality')
     
@@ -72,8 +46,7 @@ def setup_preset_command(subparsers):
 
 def handle_crawl_command(args):
     try:
-        config_file = 'config/settings.yaml' if os.path.exists('config/settings.yaml') else None
-        crawler = NFTCrawler(config_file)
+        crawler = NFTCrawler()
         
         results = []
         
@@ -97,19 +70,6 @@ def handle_crawl_command(args):
                 max_pages=args.pages,
                 dry_run=args.dry_run
             )
-            
-        elif args.payload_name:
-            manager = PayloadManager()
-            payload = manager.get_payload(args.payload_name)
-            if not payload:
-                print(f"Payload '{args.payload_name}' not found")
-                return
-            
-            results = crawler.crawl_with_payload(
-                payload,
-                max_pages=args.pages,
-                dry_run=args.dry_run
-            )
         
         if results and not args.dry_run:
             print(f"Crawl complete, got {len(results)} items")
@@ -126,43 +86,6 @@ def handle_crawl_command(args):
         
     except Exception as e:
         print(f"Crawl failed: {e}")
-
-def handle_payload_command(args):
-    manager = PayloadManager()
-    
-    if args.payload_action == 'list':
-        payloads = manager.list_payloads(args.tag)
-        print(f"Payload list:")
-        for name in payloads:
-            data = manager.payloads[name]
-            tags = ', '.join(data.get('tags', []))
-            print(f"  {name:30} - {data.get('description', '')} [{tags}]")
-    
-    elif args.payload_action == 'add':
-        try:
-            payload = json.loads(args.payload)
-            tags = args.tags.split(',') if args.tags else []
-            manager.add_payload(args.name, payload, args.desc or '', tags)
-        except json.JSONDecodeError as e:
-            print(f"JSON parse failed: {e}")
-    
-    elif args.payload_action == 'get':
-        payload = manager.get_payload(args.name)
-        if payload:
-            print(json.dumps(payload, ensure_ascii=False, indent=2))
-        else:
-            print(f"Payload '{args.name}' not found")
-    
-    elif args.payload_action == 'delete':
-        if not manager.delete_payload(args.name):
-            print(f"Payload '{args.name}' not found")
-    
-    elif args.payload_action == 'info':
-        manager.print_payload_info(args.name)
-    
-    elif args.payload_action == 'init':
-        create_default_payloads()
-        print("Default payloads initialized")
 
 def handle_alert_command(args):
     try:
@@ -252,13 +175,12 @@ def handle_preset_command(args):
 
 def main():
     parser = argparse.ArgumentParser(
-        description='NFT Scanner - Comprehensive NFT data crawling and analysis tool'
+        description='NFT Scanner - Simplified NFT monitoring with Telegram alerts'
     )
     
     subparsers = parser.add_subparsers(dest='command', help='Available commands')
     
     setup_crawler_command(subparsers)
-    setup_payload_command(subparsers)
     setup_alert_command(subparsers)
     setup_preset_command(subparsers)
     
@@ -267,15 +189,18 @@ def main():
     if not args.command:
         parser.print_help()
         print("\nNFT Scanner ready!")
-        print("Use 'python main.py <command> --help' for detailed help")
-        print("New feature: Telegram price alerts - use 'python main.py alert --help'")
+        print("Available commands:")
+        print("  crawl  - Execute NFT crawling with presets")
+        print("  alert  - Telegram price monitoring (2-second intervals)")
+        print("  preset - View available monitoring presets")
+        print("\nQuick start:")
+        print("  python main.py alert test")
+        print("  python main.py alert start")
         return
     
     try:
         if args.command == 'crawl':
             handle_crawl_command(args)
-        elif args.command == 'payload':
-            handle_payload_command(args)
         elif args.command == 'alert':
             handle_alert_command(args)
         elif args.command == 'preset':

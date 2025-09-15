@@ -177,11 +177,11 @@ class NFTAlertBot:
         """扫描所有预设"""
         all_alerts = {}
         
-        # 重点监控的预设
+        # 重点监控的预设 - 使用新的3个预设
         priority_presets = [
-            "popular_collections",
-            "low_price_hunting", 
-            "new_listings"
+            "ultra_low_price",   # 异常低价监控
+            "target_nft_1",      # 目标NFT项目1  
+            "target_nft_2"       # 目标NFT项目2
         ]
         
         for preset_name in priority_presets:

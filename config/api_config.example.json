@@ -1,0 +1,22 @@
+{
+  "okx_api": {
+    "description": "OKX API认证配置示例 - 请复制此文件为api_config.json并填入真实值",
+    "note": "这些值需要从浏览器开发者工具中获取",
+    "headers": {
+      "devid": "01980a38-038a-44d9-8da3-a8276bbcb5b9",
+      "ok-verify-sign": "示例签名",
+      "ok-verify-token": "示例token",
+      "ok-timestamp": "时间戳",
+      "x-fptoken": "示例fptoken",
+      "x-fptoken-signature": "示例签名",
+      "cookie": "完整cookie字符串"
+    },
+    "获取方法": {
+      "步骤1": "打开 https://web3.okx.com/nft/collection/sol/collector-crypt",
+      "步骤2": "按F12打开开发者工具",
+      "步骤3": "切换到Network标签",
+      "步骤4": "刷新页面，找到对/priapi/v1/nft/secondary/market的POST请求",
+      "步骤5": "复制请求头中的认证信息到此配置文件"
+    }
+  }
+}

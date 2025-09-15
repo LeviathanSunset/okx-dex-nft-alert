@@ -13,14 +13,15 @@ class NFTCrawlerPresets:
         self.base_url = "https://web3.okx.com"
         self.endpoint = "/priapi/v1/nft/secondary/market"
         
-        # 通用请求头
+        # 通用请求头 - 更新为完整的头部信息
         self.headers = {
             "accept": "application/json",
             "accept-encoding": "gzip, deflate, br, zstd",
-            "accept-language": "en-US,en;q=0.9,zh-HK;q=0.8,zh-CN;q=0.7,zh;q=0.6",
+            "accept-language": "en-US,en;q=0.9,zh-HK;q=0.8,zh-CN;q=0.7,zh;q=0.6,es-MX;q=0.5,es;q=0.4,ru-RU;q=0.3,ru;q=0.2",
             "app-type": "web",
             "content-type": "application/json",
             "origin": "https://web3.okx.com",
+            "referer": "https://web3.okx.com/nft/collection/sol/collector-crypt",
             "sec-ch-ua": '"Chromium";v="140", "Not=A?Brand";v="24", "Google Chrome";v="140"',
             "sec-ch-ua-mobile": "?0",
             "sec-ch-ua-platform": '"Windows"',
@@ -31,7 +32,8 @@ class NFTCrawlerPresets:
             "x-cdn": "https://web3.okx.com",
             "x-locale": "en_US",
             "x-utc": "0",
-            "x-zkdex-env": "0"
+            "x-zkdex-env": "0",
+            "priority": "u=1, i"
         }
         
         # 精简爬虫预设 - 只监控两个目标NFT项目
@@ -50,12 +52,12 @@ class NFTCrawlerPresets:
             "target_nft_2": {
                 "name": "目标NFT项目2",
                 "description": "监控特定NFT项目2的所有交易", 
-                "projects": [14779969],  # 请替换为您要监控的项目ID
+                "projects": [14779969],  # 项目2的真实ID
                 "sort_by": "makeOrderUsd",
-                "page_size": 5,   # 每页5个NFT
+                "page_size": 6,   # 每页6个NFT
                 "max_pages": 1,   # 只爬1页
                 "filters": {
-                    "stateIn": ["LISTED"]
+                    "stateIn": []  # 不过滤状态
                 }
             }
         }
@@ -78,8 +80,35 @@ class NFTCrawler:
     def __init__(self, config_file: str = None):
         self.presets = NFTCrawlerPresets()
         self.session = requests.Session()
+        self.session.headers.update(self.presets.headers)
         self.results = []
-        # 移除复杂的配置文件支持，使用默认设置
+        
+        # 尝试加载API认证配置
+        self.load_api_config(config_file)
+    
+    def load_api_config(self, config_file: str = None):
+        """加载API认证配置"""
+        if not config_file:
+            config_file = "config/api_config.json"
+        
+        try:
+            if os.path.exists(config_file):
+                with open(config_file, 'r', encoding='utf-8') as f:
+                    config = json.load(f)
+                    
+                # 更新认证头部
+                auth_headers = config.get("okx_api", {}).get("headers", {})
+                if auth_headers:
+                    self.session.headers.update(auth_headers)
+                    print("✅ 已加载API认证配置")
+                else:
+                    print("⚠️ API配置文件为空，将使用基础配置")
+            else:
+                print(f"ℹ️ 未找到配置文件 {config_file}，将使用基础配置")
+                print("💡 可创建 config/api_config.json 文件来配置认证信息")
+        except Exception as e:
+            print(f"⚠️ 加载API配置失败: {e}")
+            print("💡 将使用基础配置继续运行")
     
     def import_payload(self, payload_json: str) -> Dict:
         """从JSON字符串导入payload"""
@@ -107,10 +136,32 @@ class NFTCrawler:
             "contentTypes": [],
             "projectIn": [project_id] if project_id else preset.get("projects", []),
             "pageNum": page_num,
-            "pageSize": preset.get("page_size", 20),
-            "cursor": cursor,
-            "attributeFilter": preset.get("filters", {}).get("attributeFilter", [])
+            "pageSize": preset.get("page_size", 6),
+            "cursor": cursor if cursor else "",
+            "attributeFilter": []
         }
+        
+        # 为SOL项目(project_id=3860506)添加特定的attributeFilter
+        if project_id == 3860506 or (not project_id and 3860506 in preset.get("projects", [])):
+            payload.update({
+                "sources": [],
+                "stateIn": [],
+                "nameSearch": "",
+                "sortBy": "makeOrderUsd",
+                "ownerAddressIn": [],
+                "contentTypes": [],
+                "projectIn": [3860506],
+                "pageNum": page_num,  # 保持页数不变
+                "pageSize": 6,
+                "cursor": cursor,  # 使用传入的cursor，不硬编码
+                "attributeFilter": [
+                    {
+                        "type": 1,
+                        "traitType": "Product Code",
+                        "values": ["MOONBIRDS12"]
+                    }
+                ]
+            })
         
         return payload
     
@@ -145,9 +196,21 @@ class NFTCrawler:
                 else:
                     result = self.make_request(payload)
                     if result:
-                        all_results.extend(result.get("data", []))
-                        # 更新cursor用于下一页
-                        cursor = result.get("nextCursor", "")
+                        # 修复：正确处理API响应结构
+                        data_field = result.get("data", {})
+                        
+                        if isinstance(data_field, dict):
+                            # NFT列表在data.list字段中
+                            nft_list = data_field.get("list", [])
+                            all_results.extend(nft_list)
+                            
+                            # 更新cursor用于下一页
+                            cursor = data_field.get("cursor", "")
+                        else:
+                            # 兼容其他可能的数据结构
+                            all_results.extend(data_field if isinstance(data_field, list) else [])
+                            cursor = result.get("nextCursor", "")
+                        
                         if not cursor:
                             print(f"  ✅ 项目 {project_id} 爬取完成")
                             break
@@ -193,44 +256,17 @@ class NFTCrawler:
             response = self.session.post(url, json=payload, timeout=30)
             response.raise_for_status()
             data = response.json()
-            
-            # 模拟返回数据结构（用于测试）
-            if not data or 'data' not in data:
-                # 返回模拟数据用于测试
-                mock_data = {
-                    "data": [
-                        {
-                            "id": f"mock_{i}",
-                            "name": f"Test NFT #{i}",
-                            "price": round(0.05 + (i * 0.02), 3),  # 模拟低价
-                            "projectId": payload.get("projectIn", [0])[0] if payload.get("projectIn") else 0,
-                            "listed_time": timestamp - (i * 3600000),
-                            "image": f"https://example.com/nft_{i}.jpg"
-                        }
-                        for i in range(1, 6)  # 返回5个模拟NFT
-                    ],
-                    "nextCursor": "",
-                    "total": 5
-                }
-                return mock_data
-            
             return data
         except requests.exceptions.RequestException as e:
             print(f"❌ 请求失败: {e}")
-            # 返回模拟数据以便测试
+            print("💡 提示: 需要有效的认证信息才能访问OKX API")
+            # 不返回假数据，而是返回空结果
             return {
-                "data": [
-                    {
-                        "id": "error_mock",
-                        "name": "Error Test NFT",
-                        "price": 0.01,  # 超低价用于触发警报
-                        "projectId": 999999,
-                        "listed_time": int(time.time() * 1000),
-                        "image": "https://example.com/error.jpg"
-                    }
-                ],
-                "nextCursor": "",
-                "total": 1
+                "data": {
+                    "list": [],
+                    "cursor": "",
+                    "total": 0
+                }
             }
     
     def save_results(self, results: List[Dict], filename: str = None) -> str:

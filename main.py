@@ -51,7 +51,12 @@ def main():
         print("   /alert - 查看监控状态")
         print("   /alert on - 开启监控")
         print("   /alert off - 停止监控")
-        print("\n🚀 机器人正在运行，按 Ctrl+C 停止...")
+        print("\n�️ 控制台监控模式:")
+        print("   - 实时显示每次扫描结果")
+        print("   - 显示NFT价格和异常检测")
+        print("   - 2秒扫描间隔")
+        print("\n�🚀 机器人正在运行，按 Ctrl+C 停止...")
+        print("=" * 60)
         
         # 启动机器人轮询
         alert_bot.start_bot_polling()

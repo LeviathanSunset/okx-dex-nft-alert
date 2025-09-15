@@ -185,6 +185,40 @@ class NFTAlertBot:
                 if not preset.get('projects'):
                     preset['projects'] = [3860506, 14779969]
     
+    def generate_nft_link(self, nft_data: Dict) -> str:
+        """生成NFT的OKX链接"""
+        try:
+            # 获取必要的字段
+            contract_address = nft_data.get('contractAddress', '')
+            token_id = nft_data.get('tokenId', '')
+            chain = nft_data.get('chain', 1)  # 1是ETH，其他值对应不同链
+            
+            # 链名称映射
+            chain_names = {
+                1: 'eth',      # Ethereum
+                56: 'bsc',     # BSC
+                137: 'polygon', # Polygon
+                1101: 'sol'    # Solana (假设值，根据实际调整)
+            }
+            
+            chain_name = chain_names.get(chain, 'eth')  # 默认ETH
+            
+            # 构造OKX NFT链接
+            if contract_address and token_id:
+                link = f"https://web3.okx.com/nft/asset/{chain_name}/{contract_address}/{token_id}"
+                return link
+            else:
+                # 如果缺少信息，返回项目页面
+                project_id = nft_data.get('project', '')
+                if project_id:
+                    return f"https://web3.okx.com/nft/collection/{project_id}"
+                else:
+                    return "https://web3.okx.com/nft"
+                    
+        except Exception as e:
+            logger.error(f"生成NFT链接失败: {e}")
+            return "https://web3.okx.com/nft"
+
     def send_alert(self, message: str, parse_mode: str = 'HTML') -> bool:
         """发送警报消息到Telegram"""
         self.send_message(message)
@@ -244,6 +278,7 @@ class NFTAlertBot:
         alerts = []
         
         try:
+            print(f"   🔎 扫描预设: {preset_name}")
             logger.info(f"扫描预设: {preset_name}")
             
             # 获取NFT数据（模拟模式关闭，获取真实数据）
@@ -253,31 +288,88 @@ class NFTAlertBot:
             )
             
             if not results:
+                print(f"   ⚠️ 预设 {preset_name} 未获取到数据")
                 logger.warning(f"预设 {preset_name} 未获取到数据")
                 return alerts
             
-            # 分析前5个NFT
+            if len(results) == 0:
+                print(f"   ℹ️ 预设 {preset_name} 返回空数据（可能需要认证）")
+                return alerts
+            
+            print(f"   📦 获取到 {len(results)} 个NFT数据，分析前5个...")
+            
+            # 先收集所有有效价格来计算均值
+            valid_prices = []
+            nft_data_list = []
+            
             for i, nft in enumerate(results[:5]):
-                alert_message = self.analyze_price_anomaly(nft)
+                if not isinstance(nft, dict):
+                    continue
                 
-                if alert_message:
-                    # 添加预设信息
-                    preset_info = f"📋 预设: <b>{preset_name}</b>\n"
-                    full_alert = preset_info + alert_message
-                    alerts.append(full_alert)
+                # 获取价格信息
+                price_info = nft.get('sale') or nft.get('lastPrice') or {}
+                price_usd = price_info.get('usdPrice', 0)
+                
+                try:
+                    price_float = float(price_usd) if price_usd else 0.0
+                    if price_float > 0:  # 只计算有效价格
+                        valid_prices.append(price_float)
+                        nft_data_list.append((nft, price_float, i+1))
+                except (ValueError, TypeError):
+                    continue
+            
+            # 计算价格均值
+            if len(valid_prices) >= 2:  # 至少需要2个有效价格
+                avg_price = sum(valid_prices) / len(valid_prices)
+                threshold_price = avg_price * 0.7  # 低于均值30%的阈值（即70%）
+                
+                print(f"   📊 价格分析: 均价${avg_price:.2f}, 异常阈值${threshold_price:.2f}")
+                
+                # 检查每个NFT是否低于阈值
+                for nft, price_float, nft_index in nft_data_list:
+                    nft_name = nft.get('name', f'未知NFT#{nft_index}')
+                    price_info = nft.get('sale') or nft.get('lastPrice') or {}
+                    price_currency = price_info.get('currency', 'USD')
+                    price_amount = price_info.get('price', 0)
+                    currency_amount = float(price_amount) if price_amount else 0.0
                     
-                    # 避免重复警报
-                    alert_key = f"{preset_name}_{nft.get('id', 'unknown')}_{datetime.now().hour}"
-                    if alert_key not in self.alert_sent:
-                        self.alert_sent.add(alert_key)
+                    print(f"     💎 NFT {nft_index}: {nft_name}")
+                    print(f"        💰 价格: ${price_float:.2f} USD ({currency_amount:.4f} {price_currency})")
+                    
+                    # 价格异常检测 - 简化逻辑：只检查是否低于均值30%
+                    if price_float < threshold_price:
+                        discount_percent = ((avg_price - price_float) / avg_price) * 100
                         
-                        # 发送警报
-                        if self.send_alert(full_alert):
-                            logger.info(f"发送警报: {preset_name} - {nft.get('name', 'Unknown')}")
+                        # 生成NFT链接
+                        nft_link = self.generate_nft_link(nft)
+                        
+                        alert_message = f"🚨 <b>低价警报!</b>\n" \
+                                       f"� NFT: {nft_name}\n" \
+                                       f"💰 当前价格: <b>${price_float:.2f} USD</b>\n" \
+                                       f"📊 均价: ${avg_price:.2f} USD\n" \
+                                       f"📉 折扣: <b>{discount_percent:.1f}%</b>\n" \
+                                       f"🏷️ 项目: {preset_name}\n" \
+                                       f"🔗 链接: {nft_link}\n" \
+                                       f"⏰ 时间: {datetime.now().strftime('%H:%M:%S')}"
+                        
+                        print(f"        🚨 价格异常: 低于均值{discount_percent:.1f}%")
+                        alerts.append(alert_message)
+                        
+                        # 避免重复警报
+                        alert_key = f"{preset_name}_{nft.get('id', 'unknown')}_{datetime.now().hour}"
+                        if alert_key not in self.alert_sent:
+                            self.alert_sent.add(alert_key)
+                            
+                            # 发送警报
+                            if self.send_alert(alert_message):
+                                logger.info(f"发送警报: {preset_name} - {nft_name}")
                     
                     # 限制每小时警报数量
                     if len(alerts) >= self.alert_config['max_alerts_per_hour']:
+                        print(f"     ⚠️ 达到每小时警报上限 ({self.alert_config['max_alerts_per_hour']})")
                         break
+            else:
+                print(f"   ⚠️ 有效价格数据不足，无法进行异常检测")
             
         except Exception as e:
             logger.error(f"扫描预设 {preset_name} 时出错: {e}")

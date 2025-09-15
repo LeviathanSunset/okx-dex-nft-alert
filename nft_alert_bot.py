@@ -27,17 +27,17 @@ class NFTAlertBot:
         self.price_history = {}  # 存储价格历史
         self.alert_sent = set()  # 避免重复发送警报
         
-        # 低价警报配置
+        # 动态异常低价警报配置 - 高频监控
         self.alert_config = {
-            "price_drop_threshold": 0.3,  # 价格下降30%触发警报
-            "absolute_low_price": 0.1,    # 绝对低价阈值（SOL/ETH）
-            "min_items_check": 5,          # 检查前5个NFT
-            "check_interval": 300,         # 5分钟检查一次
-            "max_alerts_per_hour": 10      # 每小时最多10个警报
+            "dynamic_low_price_threshold": 0.3,  # 低于均价30%触发异常警报
+            "sample_size": 5,                    # 取前5个NFT计算均价
+            "min_price_threshold": 0.0,          # 不过滤任何价格
+            "check_interval": 2,                 # 2秒检查一次
+            "max_alerts_per_hour": 30,           # 高频检查，增加警报限制
+            "price_drop_threshold": 0.2          # 价格相对下降20%也触发警报
         }
         
-        # 修改预设配置 - 都改为第一页前5个
-        self.update_presets_for_alerts()
+        # 预设已经统一配置为1页5个NFT，无需额外修改
     
     def update_presets_for_alerts(self):
         """更新所有预设为第一页前5个NFT"""

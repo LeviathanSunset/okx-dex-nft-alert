@@ -18,7 +18,7 @@ def setup_crawler_command(subparsers):
     group.add_argument('--payload-name', type=str, help='Use saved payload name')
     
     crawl_parser.add_argument('--projects', type=str, help='Project ID list, comma separated')
-    crawl_parser.add_argument('--pages', type=int, default=5, help='Maximum pages to crawl')
+    crawl_parser.add_argument('--pages', type=int, default=1, help='Maximum pages to crawl')
     crawl_parser.add_argument('--output', type=str, help='Output filename')
     crawl_parser.add_argument('--dry-run', action='store_true', help='Simulate run')
     crawl_parser.add_argument('--analyze', action='store_true', help='Analyze results')

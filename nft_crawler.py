@@ -35,71 +35,41 @@ class NFTCrawlerPresets:
             "x-zkdex-env": "0"
         }
         
-        # 爬虫预设
+        # 精简爬虫预设 - 统一为1页5个NFT
         self.presets = {
-            "popular_collections": {
-                "name": "热门收藏",
-                "description": "爬取热门NFT收藏",
-                "projects": [3860506, 14779969, 1234567, 9876543],
-                "sort_by": "makeOrderUsd",
-                "page_size": 20,
-                "max_pages": 5
-            },
-            "low_price_hunting": {
-                "name": "低价淘宝",
-                "description": "寻找低价NFT",
-                "projects": [],  # 所有项目
-                "sort_by": "makeOrderUsd",
-                "page_size": 50,
-                "max_pages": 10,
+            "ultra_low_price": {
+                "name": "异常低价监控",
+                "description": "监控异常低价NFT (< 0.5 ETH/SOL)",
+                "projects": [],  # 监控所有项目
+                "sort_by": "makeOrderUsd", 
+                "page_size": 5,   # 每页5个NFT
+                "max_pages": 1,   # 只爬1页
                 "filters": {
                     "stateIn": ["LISTED"],
-                    "price_range": {"max": 1.0}  # 最大价格1 ETH/SOL
+                    "price_range": {"max": 0.5}  # 异常低价：最大0.5 ETH/SOL
                 }
             },
-            "new_listings": {
-                "name": "新上架",
-                "description": "最新上架的NFT",
-                "projects": [],
-                "sort_by": "listed_time",
-                "page_size": 30,
-                "max_pages": 3,
+            "target_nft_1": {
+                "name": "目标NFT项目1", 
+                "description": "监控特定NFT项目1的所有交易",
+                "projects": [3860506],  # 请替换为您要监控的项目ID
+                "sort_by": "makeOrderUsd",
+                "page_size": 5,   # 每页5个NFT
+                "max_pages": 1,   # 只爬1页
                 "filters": {
                     "stateIn": ["LISTED"]
                 }
             },
-            "specific_traits": {
-                "name": "特定属性",
-                "description": "根据特定属性筛选NFT",
-                "projects": [],
+            "target_nft_2": {
+                "name": "目标NFT项目2",
+                "description": "监控特定NFT项目2的所有交易", 
+                "projects": [14779969],  # 请替换为您要监控的项目ID
                 "sort_by": "makeOrderUsd",
-                "page_size": 20,
-                "max_pages": 5,
+                "page_size": 5,   # 每页5个NFT
+                "max_pages": 1,   # 只爬1页
                 "filters": {
-                    "attributeFilter": [
-                        {"trait_type": "Background", "value": "Rare"},
-                        {"trait_type": "Eyes", "value": "Laser"}
-                    ]
+                    "stateIn": ["LISTED"]
                 }
-            },
-            "whale_watching": {
-                "name": "鲸鱼观察",
-                "description": "监控高价值NFT交易",
-                "projects": [],
-                "sort_by": "makeOrderUsd",
-                "page_size": 10,
-                "max_pages": 2,
-                "filters": {
-                    "price_range": {"min": 10.0}  # 最小价格10 ETH/SOL
-                }
-            },
-            "bulk_analysis": {
-                "name": "批量分析",
-                "description": "大批量数据收集用于分析",
-                "projects": [],
-                "sort_by": "makeOrderUsd",
-                "page_size": 100,
-                "max_pages": 20
             }
         }
     

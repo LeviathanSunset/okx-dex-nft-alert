@@ -28,6 +28,7 @@ class NFTAlertBot:
         self.alert_sent = set()  # 避免重复发送警报
         self.monitoring_active = False  # 监控状态
         self.monitoring_thread = None  # 监控线程
+        self.historical_averages = {}  # 存储每个预设的历史均值
         
         # 动态异常低价警报配置 - 高频监控
         self.alert_config = {
@@ -36,7 +37,8 @@ class NFTAlertBot:
             "min_price_threshold": 0.0,          # 不过滤任何价格
             "check_interval": 2,                 # 2秒检查一次
             "max_alerts_per_hour": 30,           # 高频检查，增加警报限制
-            "price_drop_threshold": 0.2          # 价格相对下降20%也触发警报
+            "price_drop_threshold": 0.2,         # 价格相对下降20%也触发警报
+            "historical_sample_size": 20         # 历史均值样本大小
         }
         
         # 预设已经统一配置为1页5个NFT，无需额外修改
@@ -185,23 +187,58 @@ class NFTAlertBot:
                 if not preset.get('projects'):
                     preset['projects'] = [3860506, 14779969]
     
+    def update_historical_average(self, preset_name: str, current_average: float):
+        """更新预设的历史均值记录"""
+        if preset_name not in self.historical_averages:
+            self.historical_averages[preset_name] = []
+        
+        # 添加当前均值到历史记录
+        self.historical_averages[preset_name].append(current_average)
+        
+        # 只保留最近的指定数量记录
+        max_records = self.alert_config['historical_sample_size']
+        if len(self.historical_averages[preset_name]) > max_records:
+            self.historical_averages[preset_name] = self.historical_averages[preset_name][-max_records:]
+    
+    def get_historical_average(self, preset_name: str) -> Optional[float]:
+        """获取预设的历史均值"""
+        if preset_name not in self.historical_averages:
+            return None
+        
+        history = self.historical_averages[preset_name]
+        if len(history) == 0:
+            return None
+        
+        # 计算历史均值的平均值
+        return sum(history) / len(history)
+    
     def generate_nft_link(self, nft_data: Dict) -> str:
         """生成NFT的OKX链接"""
         try:
             # 获取必要的字段
             contract_address = nft_data.get('contractAddress', '')
             token_id = nft_data.get('tokenId', '')
-            chain = nft_data.get('chain', 1)  # 1是ETH，其他值对应不同链
+            project_id = nft_data.get('projectId') or nft_data.get('project', '')
             
-            # 链名称映射
-            chain_names = {
-                1: 'eth',      # Ethereum
-                56: 'bsc',     # BSC
-                137: 'polygon', # Polygon
-                1101: 'sol'    # Solana (假设值，根据实际调整)
-            }
+            # 根据项目ID确定链类型 (更可靠的方法)
+            solana_projects = {3860506}  # Solana项目ID集合
+            ethereum_projects = {14779969}  # Ethereum项目ID集合
             
-            chain_name = chain_names.get(chain, 'eth')  # 默认ETH
+            # 确定链名称
+            if project_id in solana_projects:
+                chain_name = 'sol'
+            elif project_id in ethereum_projects:
+                chain_name = 'eth'
+            else:
+                # 后备方案：尝试从chain字段获取
+                chain = nft_data.get('chain', 1)
+                chain_names = {
+                    1: 'eth',      # Ethereum
+                    56: 'bsc',     # BSC
+                    137: 'polygon', # Polygon
+                    1101: 'sol'    # Solana
+                }
+                chain_name = chain_names.get(chain, 'eth')  # 默认ETH
             
             # 构造OKX NFT链接
             if contract_address and token_id:
@@ -209,15 +246,26 @@ class NFTAlertBot:
                 return link
             else:
                 # 如果缺少信息，返回项目页面
-                project_id = nft_data.get('project', '')
                 if project_id:
-                    return f"https://web3.okx.com/nft/collection/{project_id}"
+                    return f"https://web3.okx.com/nft/collection/{chain_name}/{project_id}"
                 else:
                     return "https://web3.okx.com/nft"
                     
         except Exception as e:
             logger.error(f"生成NFT链接失败: {e}")
             return "https://web3.okx.com/nft"
+    
+    def get_project_currency(self, nft_data: Dict) -> str:
+        """根据项目ID获取对应的货币符号"""
+        project_id = nft_data.get('projectId') or nft_data.get('project', '')
+        
+        # 根据项目ID确定货币类型
+        solana_projects = {3860506}
+        
+        if project_id in solana_projects:
+            return "SOL"
+        else:
+            return "ETH"  # 默认为ETH
 
     def send_alert(self, message: str, parse_mode: str = 'HTML') -> bool:
         """发送警报消息到Telegram"""
@@ -230,12 +278,13 @@ class NFTAlertBot:
             current_price = float(nft_data.get('price', 0))
             nft_id = nft_data.get('id', 'unknown')
             project_id = nft_data.get('projectId', 'unknown')
+            currency = self.get_project_currency(nft_data)
             
             # 检查绝对低价
             if current_price <= self.alert_config['absolute_low_price']:
                 return f"🚨 <b>超低价警报!</b>\n" \
                        f"💎 NFT: {nft_data.get('name', 'Unknown')}\n" \
-                       f"💰 价格: <b>{current_price} SOL</b>\n" \
+                       f"💰 价格: <b>{current_price} {currency}</b>\n" \
                        f"🏷️ 项目ID: {project_id}\n" \
                        f"🔗 ID: {nft_id}\n" \
                        f"⏰ 时间: {datetime.now().strftime('%H:%M:%S')}"
@@ -251,8 +300,8 @@ class NFTAlertBot:
                         if price_drop >= self.alert_config['price_drop_threshold']:
                             return f"📉 <b>价格暴跌警报!</b>\n" \
                                    f"💎 NFT: {nft_data.get('name', 'Unknown')}\n" \
-                                   f"💰 当前价格: <b>{current_price} SOL</b>\n" \
-                                   f"📊 之前价格: {previous_price} SOL\n" \
+                                   f"💰 当前价格: <b>{current_price} {currency}</b>\n" \
+                                   f"📊 之前价格: {previous_price} {currency}\n" \
                                    f"📉 跌幅: <b>{price_drop*100:.1f}%</b>\n" \
                                    f"🏷️ 项目ID: {project_id}\n" \
                                    f"⏰ 时间: {datetime.now().strftime('%H:%M:%S')}"
@@ -318,12 +367,28 @@ class NFTAlertBot:
                 except (ValueError, TypeError):
                     continue
             
-            # 计算价格均值
+            # 计算当前批次的均值并更新历史记录
             if len(valid_prices) >= 2:  # 至少需要2个有效价格
-                avg_price = sum(valid_prices) / len(valid_prices)
-                threshold_price = avg_price * 0.7  # 低于均值30%的阈值（即70%）
+                current_batch_average = sum(valid_prices) / len(valid_prices)
                 
-                print(f"   📊 价格分析: 均价${avg_price:.2f}, 异常阈值${threshold_price:.2f}")
+                # 更新历史均值记录
+                self.update_historical_average(preset_name, current_batch_average)
+                
+                # 获取历史均值用于异常检测
+                historical_avg = self.get_historical_average(preset_name)
+                
+                if historical_avg is not None:
+                    # 使用历史均值计算阈值
+                    threshold_price = historical_avg * 0.7  # 低于历史均值30%的阈值
+                    history_count = len(self.historical_averages[preset_name])
+                    
+                    print(f"   📊 价格分析: 当前批次均价${current_batch_average:.2f}, 历史均价${historical_avg:.2f} (基于{history_count}次记录)")
+                    print(f"   🎯 异常阈值: ${threshold_price:.2f} (历史均值的70%)")
+                else:
+                    # 如果没有足够的历史数据，使用当前批次均值
+                    threshold_price = current_batch_average * 0.7
+                    print(f"   📊 价格分析: 当前批次均价${current_batch_average:.2f} (首次检测，无历史数据)")
+                    print(f"   🎯 异常阈值: ${threshold_price:.2f} (当前均值的70%)")
                 
                 # 检查每个NFT是否低于阈值
                 for nft, price_float, nft_index in nft_data_list:
@@ -336,17 +401,19 @@ class NFTAlertBot:
                     print(f"     💎 NFT {nft_index}: {nft_name}")
                     print(f"        💰 价格: ${price_float:.2f} USD ({currency_amount:.4f} {price_currency})")
                     
-                    # 价格异常检测 - 简化逻辑：只检查是否低于均值30%
+                    # 价格异常检测 - 使用历史均值进行检测
                     if price_float < threshold_price:
-                        discount_percent = ((avg_price - price_float) / avg_price) * 100
+                        # 计算折扣百分比 - 使用历史均值或当前均值
+                        reference_price = historical_avg if historical_avg is not None else current_batch_average
+                        discount_percent = ((reference_price - price_float) / reference_price) * 100
                         
                         # 生成NFT链接
                         nft_link = self.generate_nft_link(nft)
                         
                         alert_message = f"🚨 <b>低价警报!</b>\n" \
-                                       f"� NFT: {nft_name}\n" \
+                                       f"💎 NFT: {nft_name}\n" \
                                        f"💰 当前价格: <b>${price_float:.2f} USD</b>\n" \
-                                       f"📊 均价: ${avg_price:.2f} USD\n" \
+                                       f"📊 参考价格: ${reference_price:.2f} USD\n" \
                                        f"📉 折扣: <b>{discount_percent:.1f}%</b>\n" \
                                        f"🏷️ 项目: {preset_name}\n" \
                                        f"🔗 链接: {nft_link}\n" \
@@ -404,7 +471,7 @@ class NFTAlertBot:
         start_message = f"🤖 <b>NFT价格监控启动</b>\n" \
                        f"⏰ 检查间隔: {interval//60}分钟\n" \
                        f"📊 监控项目: 前{self.alert_config['min_items_check']}个NFT\n" \
-                       f"💰 低价阈值: {self.alert_config['absolute_low_price']} SOL\n" \
+                       f"💰 低价阈值: {self.alert_config['absolute_low_price']}\n" \
                        f"📉 跌幅阈值: {self.alert_config['price_drop_threshold']*100}%\n" \
                        f"🕐 启动时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
         
@@ -518,4 +585,3 @@ class NFTAlertConfig:
         # 写回文件
         with open(env_file, 'w', encoding='utf-8') as f:
             f.writelines(lines)
-

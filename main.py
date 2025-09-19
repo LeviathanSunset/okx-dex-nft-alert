@@ -6,7 +6,7 @@ NFT Scanner - Telegram Bot Control
 
 import os
 import sys
-from nft_alert_bot import NFTAlertBot, NFTAlertConfig
+from src.nft_alert_bot import NFTAlertBot, NFTAlertConfig
 import logging
 
 # 设置日志

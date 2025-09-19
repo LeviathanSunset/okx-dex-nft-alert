@@ -5,7 +5,7 @@ import logging
 import os
 from datetime import datetime
 from typing import Dict, List, Optional, Any
-from nft_crawler import NFTCrawler
+from .nft_crawler import NFTCrawler
 import threading
 from dotenv import load_dotenv
 

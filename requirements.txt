@@ -1,4 +1,7 @@
-requests==2.31.0
-pyyaml==6.0.1
-pyTelegramBotAPI==4.14.0
-python-dotenv==1.0.0
+# Core dependencies
+requests>=2.31.0
+pyTelegramBotAPI>=4.14.0
+python-dotenv>=1.0.0
+
+# Optional dependencies (if needed)
+# pyyaml>=6.0.1

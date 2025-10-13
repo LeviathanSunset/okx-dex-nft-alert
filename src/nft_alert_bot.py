@@ -48,9 +48,13 @@ class NFTAlertBot:
     
     def setup_bot_handlers(self):
         """设置机器人命令处理"""
-        
+
         @self.bot.message_handler(commands=['alert'])
         def handle_alert_command(message):
+            """处理 /alert 命令"""
+            self.handle_alert_command(message)
+
+    def handle_alert_command(self, message):
             """处理 /alert 命令"""
             try:
                 parts = message.text.split()
@@ -149,7 +153,7 @@ class NFTAlertBot:
                 
                 # 扫描所有预设
                 all_alerts = self.scan_all_presets()
-                
+
                 if all_alerts:
                     total_alerts = sum(len(alerts) for alerts in all_alerts.values())
                     if total_alerts > 0:
